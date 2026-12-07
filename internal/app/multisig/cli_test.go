@@ -326,8 +326,8 @@ func captureStdout(t *testing.T, fn func()) string {
 // seed. A mismatch would produce a policy block that imports into a wallet as a
 // different account than the addresses printed below it.
 func TestBIP39PassphraseMovesFingerprintXpubAndLabelTogether(t *testing.T) {
-	t.Parallel()
-
+	// captureStdout replaces os.Stdout, so this test must not run in parallel
+	// with other tests in the package.
 	opts := &options{scriptType: "native", required: 1, bip39Passphrase: derive.GoldenBIP39Passphrase}
 
 	label, err := keystoreLabel("", derive.GoldenMnemonic24, opts.bip39Passphrase)

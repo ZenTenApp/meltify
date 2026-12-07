@@ -77,12 +77,10 @@ func TestAddBIP39PassphraseFlag(t *testing.T) {
 // TestBIP39PassphraseShorthandParses asserts cobra parses -e exactly like the
 // long form, which is the shape a typo would silently drop.
 func TestBIP39PassphraseShorthandParses(t *testing.T) {
-	t.Parallel()
-
+	// captureStdout replaces os.Stdout, so this test must not run in parallel
+	// with other tests in the package.
 	for _, arg := range []string{"-" + BIP39PassphraseShorthand, "--" + BIP39PassphraseFlag} {
 		t.Run(arg, func(t *testing.T) {
-			t.Parallel()
-
 			var value string
 			cmd := newFlagCommand(&value)
 			captureStdout(t, func() {

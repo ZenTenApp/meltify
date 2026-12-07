@@ -155,8 +155,8 @@ func captureStdout(t *testing.T, fn func()) string {
 // Nostr slice: the noise, signing, and device secrets come from the raw Ed25519
 // seed, so the mesh peer ID cannot change.
 func TestBitChatWithPassphrase(t *testing.T) {
-	t.Parallel()
-
+	// captureStdout replaces os.Stdout, so this test must not run in parallel
+	// with other tests in the package.
 	key := ed25519.NewKeyFromSeed(derive.FixedSeed00to1f)
 
 	plain, err := derive.BitChat(&key)

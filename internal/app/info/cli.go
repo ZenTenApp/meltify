@@ -148,7 +148,7 @@ func ExecuteInfo(args []string, stdin io.Reader, info cliutil.VersionInfo) error
 }
 
 func newRootCommand(stdin io.Reader, info cliutil.VersionInfo) *cobra.Command {
-	var subaccount, bip39Passphrase string
+	var subaccount, bip39Passphrase, jointNpub string
 
 	rootCmd := &cobra.Command{
 		Use:   "meltify-info [key-path]",
@@ -179,11 +179,18 @@ every derived key. The 24-word MELT phrase is derived from the Ed25519 seed, so
 it does not change; only the keys derived from it do. The passphrase is printed
 as its own secret block, because the phrase alone no longer restores those
 addresses. Monero and Beldex use the CryptoNote legacy phrase, which is not
-BIP39, so their legacy addresses are unaffected.`,
+BIP39, so their legacy addresses are unaffected.
+
+--joint takes a counterparty npub and prints the shared joint identity instead
+of this key's own identity. Each side multiplies its own Nostr secret by the
+other side's x-only public key; the shared ECDH x-coordinate becomes the seed
+of the full report. The shared report always uses an empty BIP39 passphrase.
+The CLI keeps no state.`,
 		Example: `  meltify-info ~/.ssh/id_ed25519
   cat ~/.ssh/id_ed25519 | meltify-info
   meltify-info ~/.ssh/id_ed25519 --subaccount subaccount-label
-  meltify-info ~/.ssh/id_ed25519 --bip39-passphrase "correct horse battery staple"`,
+  meltify-info ~/.ssh/id_ed25519 --bip39-passphrase "correct horse battery staple"
+  meltify-info ~/.ssh/id_ed25519 --joint npub1...`,
 		Version:      info.String(),
 		Args:         cobra.MaximumNArgs(1),
 		SilenceUsage: true,
@@ -201,17 +208,18 @@ BIP39, so their legacy addresses are unaffected.`,
 			if err := cliutil.ValidateBIP39Passphrase(cmd, bip39Passphrase); err != nil {
 				return err //nolint:wrapcheck // Message already names the flag; wrapping would repeat it.
 			}
-			return runWithOptions(keyPath, subaccount, bip39Passphrase, stdin)
+			return runWithOptions(keyPath, subaccount, bip39Passphrase, jointNpub, stdin)
 		},
 	}
 	rootCmd.Flags().StringVarP(&subaccount, "subaccount", "s", "", "Derive a deterministic subaccount key from the source key and an arbitrary subaccount label")
+	rootCmd.Flags().StringVar(&jointNpub, "joint", "", "Print the shared identity with this counterparty npub instead of this key's own report")
 	cliutil.AddBIP39PassphraseFlag(rootCmd, &bip39Passphrase)
 	rootCmd.AddCommand(cliutil.NewManCommand(rootCmd))
 	rootCmd.AddCommand(cliutil.NewCompletionCommand(rootCmd, "meltify-info"))
 	return rootCmd
 }
 
-func runWithOptions(keyPath, subaccount, bip39Passphrase string, stdin io.Reader) error {
+func runWithOptions(keyPath, subaccount, bip39Passphrase, jointNpub string, stdin io.Reader) error {
 	material, err := sshkey.LoadEd25519Key(keyPath, stdin)
 	if err != nil {
 		return fmt.Errorf("could not load SSH key: %w", err)
@@ -219,19 +227,57 @@ func runWithOptions(keyPath, subaccount, bip39Passphrase string, stdin io.Reader
 	if err := material.ActivateSubaccount(subaccount); err != nil {
 		return fmt.Errorf("could not activate subaccount: %w", err)
 	}
+	if jointNpub != "" {
+		return printJointReport(material, bip39Passphrase, jointNpub)
+	}
 	return printReport(material, bip39Passphrase)
+}
+
+// printJointReport derives the current leaf's Nostr secret, performs the ECDH
+// with the counterparty npub, and prints the full report for the shared seed.
+// The shared report always uses the empty BIP39 passphrase, matching the joint
+// derivation contract.
+func printJointReport(material *sshkey.Material, bip39Passphrase, npub string) error {
+	mnemonic24, err := derive.Mnemonic24(material.Key)
+	if err != nil {
+		return fmt.Errorf("could not generate 24-word MELT mnemonic: %w", err)
+	}
+	nostrKeys, err := derive.NostrKeysFromMnemonic(mnemonic24, bip39Passphrase)
+	if err != nil {
+		return fmt.Errorf("could not derive Nostr keys: %w", err)
+	}
+	seed, err := derive.JointSeed(nostrKeys.PrivKeyHex, npub)
+	if err != nil {
+		return fmt.Errorf("could not derive joint seed: %w", err)
+	}
+	key := ed25519.NewKeyFromSeed(seed)
+	keyBody, err := sshkey.UnencryptedOpenSSHEd25519KeyBody(seed)
+	if err != nil {
+		return fmt.Errorf("could not build joint OpenSSH key block: %w", err)
+	}
+	return printReportForKey(&key, keyBody, "")
 }
 
 // printReport renders the full identity export from the unlocked key material.
 // bip39Passphrase is mixed into every BIP39 derivation and printed as its own
 // secret block, because the 24-word phrase alone no longer restores them.
 func printReport(material *sshkey.Material, bip39Passphrase string) error {
-	sshPubKey, err := ssh.NewPublicKey(material.Key.Public())
+	privateKeyBlock, _ := pem.Decode(material.PrivateKeyPEM)
+	if privateKeyBlock == nil {
+		return errors.New("failed to decode OpenSSH private key PEM block")
+	}
+	return printReportForKey(material.Key, base64.StdEncoding.EncodeToString(privateKeyBlock.Bytes), bip39Passphrase)
+}
+
+// printReportForKey renders the full identity export for key, echoing
+// privateKeyBlock as the OpenSSH private-key body.
+func printReportForKey(key *ed25519.PrivateKey, privateKeyBlock, bip39Passphrase string) error {
+	sshPubKey, err := ssh.NewPublicKey(key.Public())
 	if err != nil {
 		return fmt.Errorf("failed to encode SSH public key: %w", err)
 	}
 
-	mnemonic24, err := derive.Mnemonic24(material.Key)
+	mnemonic24, err := derive.Mnemonic24(key)
 	if err != nil {
 		return fmt.Errorf("could not generate 24-word MELT mnemonic: %w", err)
 	}
@@ -241,29 +287,23 @@ func printReport(material *sshkey.Material, bip39Passphrase string) error {
 		return fmt.Errorf("could not derive Nostr keys: %w", err)
 	}
 
-	privateKeyBlock, _ := pem.Decode(material.PrivateKeyPEM)
-	if privateKeyBlock == nil {
-		return errors.New("failed to decode OpenSSH private key PEM block")
-	}
-
-	wallets, chatID, err := deriveWalletAddresses(material.Key, mnemonic24, bip39Passphrase)
+	wallets, chatID, err := deriveWalletAddresses(key, mnemonic24, bip39Passphrase)
 	if err != nil {
 		return err
 	}
 
-	bitChatPeerID, err := derive.BitChatPeerID(material.Key)
+	bitChatPeerID, err := derive.BitChatPeerID(key)
 	if err != nil {
 		return fmt.Errorf("could not derive bitchat identity: %w", err)
 	}
 
 	pubB64 := base64.StdEncoding.EncodeToString(sshPubKey.Marshal())
 	publicKeyLine := "ssh-ed25519 " + pubB64 + " " + nostrKeys.Npub
-	privB64 := base64.StdEncoding.EncodeToString(privateKeyBlock.Bytes)
-	seedHex := hex.EncodeToString(material.Key.Seed())
+	seedHex := hex.EncodeToString(key.Seed())
 
 	out := termout.New()
 	out.Blank()
-	out.Block("OPENSSH PRIVATE KEY", privB64, true)
+	out.Block("OPENSSH PRIVATE KEY", privateKeyBlock, true)
 	out.BlankPair()
 	out.Block("ED25519 SEED", seedHex, true)
 	out.BlankPair()

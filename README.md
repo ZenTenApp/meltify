@@ -22,6 +22,7 @@ go install github.com/ZenTenApp/meltify/cmd/meltify-beldex@latest
 go install github.com/ZenTenApp/meltify/cmd/meltify-monero@latest
 go install github.com/ZenTenApp/meltify/cmd/meltify-polyseed@latest
 go install github.com/ZenTenApp/meltify/cmd/meltify-info@latest
+go install github.com/ZenTenApp/meltify/cmd/meltify-totp@latest
 go install github.com/ZenTenApp/meltify/cmd/meltify-pgp@latest
 go install github.com/ZenTenApp/meltify/cmd/meltify-onion@latest
 go install github.com/ZenTenApp/meltify/cmd/meltify-rsa@latest
@@ -34,7 +35,7 @@ go install github.com/ZenTenApp/meltify/cmd/meltify-jks@latest
 go install github.com/ZenTenApp/meltify/cmd/meltify-multisig@latest
 ```
 
-`meltify-brave`, `meltify-beldex`, `meltify-monero`, and `meltify-polyseed` execute `meltify` internally, so `meltify` must be installed next to them or available in `PATH`. `meltify-info`, `meltify-pgp`, `meltify-onion`, `meltify-rsa`, `meltify-dkim`, `meltify-dnssec`, `meltify-i2p`, `meltify-wireguard`, `meltify-bitchat`, `meltify-jks`, and `meltify-multisig` load the key themselves and do not need `meltify`.
+`meltify-brave`, `meltify-beldex`, `meltify-monero`, and `meltify-polyseed` execute `meltify` internally, so `meltify` must be installed next to them or available in `PATH`. `meltify-info`, `meltify-totp`, `meltify-pgp`, `meltify-onion`, `meltify-rsa`, `meltify-dkim`, `meltify-dnssec`, `meltify-i2p`, `meltify-wireguard`, `meltify-bitchat`, `meltify-jks`, and `meltify-multisig` load the key themselves and do not need `meltify`.
 
 **Docker**:
 
@@ -248,6 +249,22 @@ The private key is secret key material: it is printed to stdout, so do not pipe 
 
 It supports `--subaccount` / `-s` and the same completion/manpage commands as `meltify`. Like `meltify-info`, it loads the key itself and does not need the `meltify` binary.
 
+## TOTP
+
+`meltify-totp` loads an Ed25519 OpenSSH private key and derives a deterministic RFC 6238 TOTP secret and code. Pass exactly one target: `--url` reduces an http(s) URL to its canonical origin, or `--label` uses an NFKC-normalized label. `--issuer` and `--account` override the default fields in the `otpauth://` URI.
+
+```sh
+meltify-totp ~/.ssh/id_ed25519 --url https://github.com --account alice
+meltify-totp ~/.ssh/id_ed25519 --label mail.example
+meltify-totp ~/.ssh/id_ed25519 --url http://www.example.com:8080/x --issuer "My Bank" --account "Jöhn Döe"
+meltify-totp ~/.ssh/id_ed25519 --label mail.example --algorithm SHA256 --digits 8 --period 60
+meltify-totp ~/.ssh/id_ed25519 --label mail.example --at 1700000000 --json
+```
+
+The secret comes from HKDF-SHA256 over the 32-byte seed with the fixed `meltify-totp/v1` domain label and the `source|issuer|account` triple. The default algorithm is SHA1, the default digit count is 6, and the default period is 30 seconds. `--at` takes Unix seconds and affects only the displayed code, not the secret. `--json` prints `source`, `issuer`, `account`, `secretHex`, `secretBase32`, `uri`, `algorithm`, `digits`, `period`, and `code` in that order.
+
+The passphrase is read from `--passphrase`, then `MELTIFY_PASSPHRASE`, then an interactive prompt. It supports `--subaccount` / `-s` and the same completion/manpage commands as `meltify`. Like `meltify-info`, it loads the key itself and does not need the `meltify` binary. The secret and the `otpauth://` URI are bearer material: do not pipe them to logs or share them.
+
 ## BitChat
 
 `meltify-bitchat` loads an Ed25519 OpenSSH private key and derives a deterministic BitChat identity: the X25519 Noise static key, the Ed25519 signing key, the device seed behind per-geohash/bridge Nostr identities, the Nostr `nsec` / `npub`, and the mesh peer ID.
@@ -299,6 +316,7 @@ meltify-beldex completion bash
 meltify-monero completion bash
 meltify-polyseed completion bash
 meltify-info completion bash
+meltify-totp completion bash
 meltify-pgp completion bash
 meltify-onion completion bash
 meltify-rsa completion bash
@@ -320,6 +338,7 @@ meltify-beldex man
 meltify-monero man
 meltify-polyseed man
 meltify-info man
+meltify-totp man
 meltify-pgp man
 meltify-onion man
 meltify-rsa man

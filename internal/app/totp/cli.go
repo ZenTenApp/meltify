@@ -19,7 +19,10 @@ import (
 	"golang.org/x/term"
 )
 
-const binaryName = "meltify-totp"
+const (
+	binaryName            = "meltify-totp"
+	millisecondsPerSecond = 1000
+)
 
 // Execute runs the meltify-totp CLI.
 func Execute(args []string, stdin io.Reader, info cliutil.VersionInfo) error {
@@ -135,10 +138,10 @@ type options struct {
 
 func runWithOptions(opts options) error {
 	if err := coretotp.ValidateCodeOptions(opts.algorithm, opts.digits, opts.period); err != nil {
-		return err
+		return err //nolint:wrapcheck // Preserve the totp-input code and message.
 	}
 	if _, err := coretotp.CanonicalizeTarget(opts.rawURL, opts.label, opts.issuer, opts.account); err != nil {
-		return err
+		return err //nolint:wrapcheck // Preserve the totp-input code and message.
 	}
 	timeMs, err := resolveTimeMs(opts.at, opts.atSet)
 	if err != nil {
@@ -161,7 +164,7 @@ func runWithOptions(opts options) error {
 		TimeMs:    timeMs,
 	})
 	if err != nil {
-		return err
+		return err //nolint:wrapcheck // Preserve the totp-input code and message.
 	}
 
 	if opts.json {
@@ -188,7 +191,7 @@ func loadSeed(keyPath string, stdin io.Reader, passphraseFlag string, passphrase
 
 	seed, err := coretotp.DeriveSubaccountSeed(key.Seed(), subaccount)
 	if err != nil {
-		return nil, err
+		return nil, err //nolint:wrapcheck // Preserve the totp-input code and message.
 	}
 	return seed, nil
 }
@@ -238,7 +241,7 @@ func resolveTimeMs(at int64, atSet bool) (int64, error) {
 	if at > math.MaxInt64/1000 {
 		return 0, &coretotp.InputError{Message: "at is too large"}
 	}
-	return at * 1000, nil
+	return at * millisecondsPerSecond, nil
 }
 
 type jsonResult struct {

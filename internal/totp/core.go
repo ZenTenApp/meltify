@@ -39,6 +39,10 @@ const (
 	// 160 bits, which is also one Base32 group of 32 characters.
 	SecretLength = 20
 
+	seedSize       = 32
+	offsetMask     = 0x0f
+	truncationMask = 0x7f
+
 	// KindURL marks a target canonicalized from a URL.
 	KindURL = "url"
 	// KindLabel marks a target canonicalized from a label.
@@ -154,7 +158,7 @@ func Generate(seed []byte, req Request) (*Result, error) {
 
 // DeriveSecret performs HKDF-SHA256 extract-then-expand on the 32-byte seed.
 func DeriveSecret(seed []byte, source, issuer, account string) ([]byte, error) {
-	if len(seed) != 32 {
+	if len(seed) != seedSize {
 		return nil, inputErrorf("expected a 32-byte seed, got %d", len(seed))
 	}
 
@@ -346,8 +350,8 @@ func ComputeCode(secret []byte, algorithm string, digits, period int, timeMs int
 	mac := hmac.New(hashForAlgorithm(algorithm), secret)
 	mac.Write(message[:]) //nolint:errcheck // hash.Hash Write never returns an error.
 	sum := mac.Sum(nil)
-	offset := sum[len(sum)-1] & 0x0f
-	binaryCode := uint64(sum[offset]&0x7f)<<24 |
+	offset := sum[len(sum)-1] & offsetMask
+	binaryCode := uint64(sum[offset]&truncationMask)<<24 |
 		uint64(sum[offset+1])<<16 |
 		uint64(sum[offset+2])<<8 |
 		uint64(sum[offset+3])
@@ -465,7 +469,7 @@ func trimJS(s string) string {
 
 // DeriveSubaccountSeed applies SHA256(SHA256(label) || seed).
 func DeriveSubaccountSeed(seed []byte, label string) ([]byte, error) {
-	if len(seed) != 32 {
+	if len(seed) != seedSize {
 		return nil, inputErrorf("expected a 32-byte seed, got %d", len(seed))
 	}
 	if label == "" {

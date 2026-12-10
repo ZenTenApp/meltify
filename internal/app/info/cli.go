@@ -181,7 +181,7 @@ as its own secret block, because the phrase alone no longer restores those
 addresses. Monero and Beldex use the CryptoNote legacy phrase, which is not
 BIP39, so their legacy addresses are unaffected.
 
---joint takes a counterparty npub and prints the shared joint identity instead
+--joint / -j takes a counterparty npub and prints the shared joint identity instead
 of this key's own identity. Each side multiplies its own Nostr secret by the
 other side's x-only public key; the shared ECDH x-coordinate becomes the seed
 of the full report. The shared report always uses an empty BIP39 passphrase.
@@ -212,7 +212,7 @@ The CLI keeps no state.`,
 		},
 	}
 	rootCmd.Flags().StringVarP(&subaccount, "subaccount", "s", "", "Derive a deterministic subaccount key from the source key and an arbitrary subaccount label")
-	rootCmd.Flags().StringVar(&jointNpub, "joint", "", "Print the shared identity with this counterparty npub instead of this key's own report")
+	rootCmd.Flags().StringVarP(&jointNpub, "joint", "j", "", "Print the shared identity with this counterparty npub instead of this key's own report")
 	cliutil.AddBIP39PassphraseFlag(rootCmd, &bip39Passphrase)
 	rootCmd.AddCommand(cliutil.NewManCommand(rootCmd))
 	rootCmd.AddCommand(cliutil.NewCompletionCommand(rootCmd, "meltify-info"))

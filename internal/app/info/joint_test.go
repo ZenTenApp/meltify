@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/ZenTenApp/meltify/internal/cliutil"
 	"github.com/ZenTenApp/meltify/internal/derive"
 	"github.com/ZenTenApp/meltify/internal/sshkey"
 )
@@ -73,5 +74,13 @@ func TestPrintJointReportUsesSharedSeed(t *testing.T) {
 	}
 	if strings.Contains(captured, "BIP39 PASSPHRASE") {
 		t.Error("shared report printed a BIP39 passphrase block")
+	}
+}
+
+func TestJointFlagShorthand(t *testing.T) {
+	cmd := newRootCommand(strings.NewReader(""), cliutil.VersionInfo{})
+	flag := cmd.Flags().ShorthandLookup("j")
+	if flag == nil || flag.Name != "joint" {
+		t.Fatalf("shorthand -j does not resolve to --joint")
 	}
 }

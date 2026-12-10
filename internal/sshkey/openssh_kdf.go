@@ -7,10 +7,10 @@ import (
 	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/sha512"
-	"encoding/binary"
 	"encoding/pem"
 	"errors"
 	"fmt"
+	"io"
 
 	"golang.org/x/crypto/blowfish" //nolint:staticcheck // OpenSSH bcrypt_pbkdf requires Blowfish internally.
 	"golang.org/x/crypto/ssh"
@@ -64,11 +64,6 @@ func MarshalOpenSSHEd25519PrivateKeyWithPassphraseKDFRounds(key ed25519.PrivateK
 		return nil, errors.New("ssh: bcrypt KDF rounds must be at least 1")
 	}
 
-	var check uint32
-	if err := binary.Read(rand.Reader, binary.BigEndian, &check); err != nil {
-		return nil, fmt.Errorf("failed to read OpenSSH check bytes: %w", err)
-	}
-
 	pub := make([]byte, ed25519.PublicKeySize)
 	priv := make([]byte, ed25519.PrivateKeySize)
 	copy(pub, key[ed25519.SeedSize:])
@@ -82,43 +77,35 @@ func MarshalOpenSSHEd25519PrivateKeyWithPassphraseKDFRounds(key ed25519.PrivateK
 		Pub:     pub,
 	}
 
-	edKey := openSSHEd25519PrivateKeyWithKDF{
-		Pub:     pub,
-		Priv:    priv,
-		Comment: comment,
-	}
-
-	pk := openSSHPrivateKeyWithKDF{
-		Check1:  check,
-		Check2:  check,
-		Keytype: ssh.KeyAlgoED25519,
-		Rest:    ssh.Marshal(edKey),
-	}
-
-	protected, kdfOptions, err := encryptOpenSSHPrivateKeyBlockWithBcryptRounds(ssh.Marshal(pk), passphrase, rounds)
+	result, err := marshalOpenSSHPrivateKey(openSSHPrivateKeyMarshalOptions{
+		keyType:       ssh.KeyAlgoED25519,
+		publicKey:     pub,
+		privateKey:    priv,
+		publicKeyBlob: ssh.Marshal(pubKey),
+		comment:       comment,
+		passphrase:    passphrase,
+		rounds:        rounds,
+	})
 	if err != nil {
-		return nil, fmt.Errorf("failed to encrypt OpenSSH private key block: %w", err)
+		return nil, err
 	}
 
-	wrapped := openSSHEncryptedPrivateKeyWithKDF{
-		CipherName:   "aes256-ctr",
-		KdfName:      "bcrypt",
-		KdfOpts:      string(kdfOptions),
-		NumKeys:      1,
-		PubKey:       ssh.Marshal(pubKey),
-		PrivKeyBlock: protected,
-	}
-
-	return &pem.Block{
-		Type:  "OPENSSH PRIVATE KEY",
-		Bytes: append([]byte(openSSHPrivateKeyAuthMagic), ssh.Marshal(wrapped)...),
-	}, nil
+	return &pem.Block{Type: "OPENSSH PRIVATE KEY", Bytes: result.DER}, nil
 }
 
-func encryptOpenSSHPrivateKeyBlockWithBcryptRounds(privKeyBlock, passphrase []byte, rounds int) ([]byte, []byte, error) {
-	salt := make([]byte, openSSHPrivateKeyBcryptSaltLength)
-	if _, err := rand.Read(salt); err != nil {
-		return nil, nil, fmt.Errorf("failed to read OpenSSH bcrypt salt: %w", err)
+func encryptOpenSSHPrivateKeyBlock(privKeyBlock, passphrase []byte, rounds int, salt []byte, random io.Reader) ([]byte, []byte, error) {
+	if salt == nil {
+		salt = make([]byte, openSSHPrivateKeyBcryptSaltLength)
+		if random == nil {
+			random = rand.Reader
+		}
+		if _, err := io.ReadFull(random, salt); err != nil {
+			return nil, nil, fmt.Errorf("failed to read OpenSSH bcrypt salt: %w", err)
+		}
+	} else if len(salt) != openSSHPrivateKeyBcryptSaltLength {
+		return nil, nil, fmt.Errorf("OpenSSH bcrypt salt must be %d bytes, got %d", openSSHPrivateKeyBcryptSaltLength, len(salt))
+	} else {
+		salt = append([]byte(nil), salt...)
 	}
 
 	opts := struct {

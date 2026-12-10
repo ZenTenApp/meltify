@@ -82,6 +82,10 @@ before:
     - sh -c 'go run ./cmd/meltify-multisig completion "fish" >./completions/meltify-multisig.fish'
     - sh -c 'go run ./cmd/meltify-jks man | gzip -c >./manpages/meltify-jks.1.gz'
     - sh -c 'go run ./cmd/meltify-multisig man | gzip -c >./manpages/meltify-multisig.1.gz'
+    - sh -c 'go run ./cmd/meltify-pq completion "bash" >./completions/meltify-pq.bash'
+    - sh -c 'go run ./cmd/meltify-pq completion "zsh" >./completions/meltify-pq.zsh'
+    - sh -c 'go run ./cmd/meltify-pq completion "fish" >./completions/meltify-pq.fish'
+    - sh -c 'go run ./cmd/meltify-pq man | gzip -c >./manpages/meltify-pq.1.gz'
 
 gomod:
   proxy: false
@@ -182,6 +186,10 @@ builds:
     id: meltify-multisig
     main: ./cmd/meltify-multisig
     binary: meltify-multisig
+  - <<: *meltify_build
+    id: meltify-pq
+    main: ./cmd/meltify-pq
+    binary: meltify-pq
 
 archives:
   - id: default
@@ -203,6 +211,7 @@ archives:
       - meltify-bitchat
       - meltify-jks
       - meltify-multisig
+      - meltify-pq
     formats:
       - tar.gz
     format_overrides:
@@ -243,6 +252,7 @@ nfpms:
       - meltify-bitchat
       - meltify-jks
       - meltify-multisig
+      - meltify-pq
     vendor: ZenTenApp
     file_name_template: >-
       {{- trimsuffix .ConventionalFileName .ConventionalExtension -}}
@@ -389,6 +399,14 @@ nfpms:
         dst: /usr/share/man/man1/meltify-jks.1.gz
       - src: ./manpages/meltify-multisig.1.gz
         dst: /usr/share/man/man1/meltify-multisig.1.gz
+      - src: ./completions/meltify-pq.bash
+        dst: /etc/bash_completion.d/meltify-pq
+      - src: ./completions/meltify-pq.fish
+        dst: /usr/share/fish/vendor_completions.d/meltify-pq.fish
+      - src: ./completions/meltify-pq.zsh
+        dst: /usr/share/zsh/site-functions/_meltify-pq
+      - src: ./manpages/meltify-pq.1.gz
+        dst: /usr/share/man/man1/meltify-pq.1.gz
     rpm:
       signature:
         key_file: '{{ if ne (index .Env "GPG_KEY_PATH") "" }}{{ .Env.GPG_KEY_PATH }}{{ else }}{{ end }}'
@@ -424,6 +442,7 @@ brews:
       bin.install "meltify-bitchat"
       bin.install "meltify-jks"
       bin.install "meltify-multisig"
+      bin.install "meltify-pq"
       bash_completion.install "completions/meltify.bash" => "meltify"
       bash_completion.install "completions/meltify-brave.bash" => "meltify-brave"
       bash_completion.install "completions/meltify-beldex.bash" => "meltify-beldex"
@@ -441,6 +460,7 @@ brews:
       bash_completion.install "completions/meltify-bitchat.bash" => "meltify-bitchat"
       bash_completion.install "completions/meltify-jks.bash" => "meltify-jks"
       bash_completion.install "completions/meltify-multisig.bash" => "meltify-multisig"
+      bash_completion.install "completions/meltify-pq.bash" => "meltify-pq"
       zsh_completion.install "completions/meltify.zsh" => "_meltify"
       zsh_completion.install "completions/meltify-brave.zsh" => "_meltify-brave"
       zsh_completion.install "completions/meltify-beldex.zsh" => "_meltify-beldex"
@@ -458,6 +478,7 @@ brews:
       zsh_completion.install "completions/meltify-bitchat.zsh" => "_meltify-bitchat"
       zsh_completion.install "completions/meltify-jks.zsh" => "_meltify-jks"
       zsh_completion.install "completions/meltify-multisig.zsh" => "_meltify-multisig"
+      zsh_completion.install "completions/meltify-pq.zsh" => "_meltify-pq"
       fish_completion.install "completions/meltify.fish"
       fish_completion.install "completions/meltify-brave.fish"
       fish_completion.install "completions/meltify-beldex.fish"
@@ -475,6 +496,7 @@ brews:
       fish_completion.install "completions/meltify-bitchat.fish"
       fish_completion.install "completions/meltify-jks.fish"
       fish_completion.install "completions/meltify-multisig.fish"
+      fish_completion.install "completions/meltify-pq.fish"
       man1.install "manpages/meltify.1.gz"
       man1.install "manpages/meltify-brave.1.gz"
       man1.install "manpages/meltify-beldex.1.gz"
@@ -492,6 +514,7 @@ brews:
       man1.install "manpages/meltify-bitchat.1.gz"
       man1.install "manpages/meltify-jks.1.gz"
       man1.install "manpages/meltify-multisig.1.gz"
+      man1.install "manpages/meltify-pq.1.gz"
 
 scoops:
   - repository:
@@ -525,6 +548,7 @@ nix:
       cp -vr ./meltify-bitchat $out/bin/meltify-bitchat
       cp -vr ./meltify-jks $out/bin/meltify-jks
       cp -vr ./meltify-multisig $out/bin/meltify-multisig
+      cp -vr ./meltify-pq $out/bin/meltify-pq
     extra_install: |-
       installManPage ./manpages/meltify.1.gz
       installManPage ./manpages/meltify-brave.1.gz
@@ -543,6 +567,7 @@ nix:
       installManPage ./manpages/meltify-bitchat.1.gz
       installManPage ./manpages/meltify-jks.1.gz
       installManPage ./manpages/meltify-multisig.1.gz
+      installManPage ./manpages/meltify-pq.1.gz
       installShellCompletion ./completions/*
 
 checksum:
@@ -619,6 +644,7 @@ dockers_v2:
       - meltify-bitchat
       - meltify-jks
       - meltify-multisig
+      - meltify-pq
     dockerfile: Dockerfile
     images:
       - ghcr.io/zentenapp/meltify

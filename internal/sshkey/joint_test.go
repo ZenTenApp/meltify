@@ -49,6 +49,64 @@ func TestUnencryptedOpenSSHEd25519KeyBodyRejectsWrongLength(t *testing.T) {
 	}
 }
 
+func TestMarshalJointOpenSSHEd25519KeyBodyUsesSourcePassphraseAndRounds(t *testing.T) {
+	seed, err := hexDecode(jointSeedHex)
+	if err != nil {
+		t.Fatalf("decode seed: %v", err)
+	}
+	pass := []byte("test-passphrase")
+	const rounds = 8
+
+	body, err := MarshalJointOpenSSHEd25519KeyBody(seed, pass, rounds)
+	if err != nil {
+		t.Fatalf("MarshalJointOpenSSHEd25519KeyBody: %v", err)
+	}
+	der, err := base64.StdEncoding.DecodeString(body)
+	if err != nil {
+		t.Fatalf("base64 decode: %v", err)
+	}
+	pemBytes := pem.EncodeToMemory(&pem.Block{Type: "OPENSSH PRIVATE KEY", Bytes: der})
+
+	gotRounds, err := openSSHPrivateKeyKDFRounds(pemBytes)
+	if err != nil {
+		t.Fatalf("openSSHPrivateKeyKDFRounds: %v", err)
+	}
+	if gotRounds != rounds {
+		t.Fatalf("rounds = %d, want %d", gotRounds, rounds)
+	}
+
+	key, err := ParseEncryptedEd25519Key(pemBytes, pass)
+	if err != nil {
+		t.Fatalf("ParseEncryptedEd25519Key: %v", err)
+	}
+	if !bytes.Equal(key.Seed(), seed) {
+		t.Fatal("parsed key seed mismatch")
+	}
+	comment, err := OpenSSHEd25519Comment(pemBytes, pass)
+	if err != nil {
+		t.Fatalf("OpenSSHEd25519Comment: %v", err)
+	}
+	if comment != jointKeyComment {
+		t.Fatalf("comment = %q, want %q", comment, jointKeyComment)
+	}
+	if _, err := ParseEncryptedEd25519Key(pemBytes, []byte("wrong")); err == nil {
+		t.Fatal("joint key opened with wrong passphrase")
+	}
+}
+
+func TestMarshalJointOpenSSHEd25519KeyBodyRejectsBadInput(t *testing.T) {
+	seed := make([]byte, ed25519.SeedSize)
+	if _, err := MarshalJointOpenSSHEd25519KeyBody(make([]byte, 31), []byte("pass"), 1); err == nil {
+		t.Fatal("31-byte seed accepted")
+	}
+	if _, err := MarshalJointOpenSSHEd25519KeyBody(seed, nil, 1); err == nil {
+		t.Fatal("empty passphrase accepted")
+	}
+	if _, err := MarshalJointOpenSSHEd25519KeyBody(seed, []byte("pass"), 0); err == nil {
+		t.Fatal("zero KDF rounds accepted")
+	}
+}
+
 func hexDecode(s string) ([]byte, error) { return hex.DecodeString(s) }
 
 func mustBase64(t *testing.T, s string) []byte {

@@ -14,13 +14,13 @@ import (
 	"golang.org/x/term"
 )
 
-const openSSHBcryptKDFRounds = 1
-
 // Material contains a parsed Ed25519 OpenSSH private key and its original PEM bytes.
 type Material struct {
 	Key           *ed25519.PrivateKey
 	PrivateKeyPEM []byte
 	SourcePass    []byte
+	// SourceKDFRounds is the bcrypt_pbkdf round count of the source private key.
+	SourceKDFRounds int
 }
 
 // ReadKey reads an OpenSSH private key from path, or stdin when path is empty or -.
@@ -51,6 +51,10 @@ func LoadEd25519Key(path string, stdin io.Reader) (*Material, error) {
 	if err := rejectUnprotectedKey(keyBytes); err != nil {
 		return nil, err
 	}
+	rounds, err := openSSHPrivateKeyKDFRounds(keyBytes)
+	if err != nil {
+		return nil, fmt.Errorf("could not read key KDF rounds: %w", err)
+	}
 
 	pass, err := askKeyPassphrase(path)
 	if err != nil {
@@ -62,9 +66,10 @@ func LoadEd25519Key(path string, stdin io.Reader) (*Material, error) {
 	}
 
 	return &Material{
-		Key:           key,
-		PrivateKeyPEM: keyBytes,
-		SourcePass:    pass,
+		Key:             key,
+		PrivateKeyPEM:   keyBytes,
+		SourcePass:      pass,
+		SourceKDFRounds: rounds,
 	}, nil
 }
 
@@ -133,7 +138,7 @@ func unsupportedKeyTypeError(key interface{}) error {
 	return errors.New(msg)
 }
 
-// ActivateSubaccount derives a deterministic Ed25519 subaccount key and encodes it with the source key passphrase.
+// ActivateSubaccount derives a deterministic Ed25519 subaccount key and encodes it with the source key passphrase and KDF rounds.
 func (m *Material) ActivateSubaccount(subaccount string) error {
 	if subaccount == "" {
 		return nil
@@ -141,9 +146,12 @@ func (m *Material) ActivateSubaccount(subaccount string) error {
 	if len(m.SourcePass) == 0 {
 		return errors.New("--subaccount requires the source key to be password-protected so meltify can keep the same passphrase")
 	}
+	if m.SourceKDFRounds < 1 {
+		return errors.New("source key bcrypt KDF rounds are unknown")
+	}
 
 	derivedKey := DeriveSubaccountKey(m.Key, subaccount)
-	pemBlock, err := MarshalOpenSSHEd25519PrivateKeyWithPassphraseKDFRounds(derivedKey, "", m.SourcePass, openSSHBcryptKDFRounds)
+	pemBlock, err := MarshalOpenSSHEd25519PrivateKeyWithPassphraseKDFRounds(derivedKey, "", m.SourcePass, m.SourceKDFRounds)
 	if err != nil {
 		return fmt.Errorf("could not encode subaccount SSH key: %w", err)
 	}

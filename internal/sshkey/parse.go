@@ -59,24 +59,68 @@ func OpenSSHEd25519Comment(keyBytes, passphrase []byte) (string, error) {
 	return inner.Comment, nil
 }
 
+type openSSHKDFOptions struct {
+	Salt   []byte
+	Rounds uint32
+}
+
+// parseOpenSSHKDFOptions validates and decodes the bcrypt KDF options stored in
+// an encrypted OpenSSH private key.
+func parseOpenSSHKDFOptions(kdfName, kdfOpts string) (openSSHKDFOptions, error) {
+	if kdfName != "bcrypt" {
+		return openSSHKDFOptions{}, fmt.Errorf("unsupported OpenSSH KDF %q", kdfName)
+	}
+	var opts openSSHKDFOptions
+	if err := ssh.Unmarshal([]byte(kdfOpts), &opts); err != nil {
+		return openSSHKDFOptions{}, fmt.Errorf("could not parse OpenSSH bcrypt options: %w", err)
+	}
+	if opts.Rounds < 1 {
+		return openSSHKDFOptions{}, errors.New("OpenSSH bcrypt KDF rounds must be at least 1")
+	}
+	if uint64(opts.Rounds) > uint64(^uint(0)>>1) {
+		return openSSHKDFOptions{}, errors.New("OpenSSH bcrypt KDF rounds exceed the supported range")
+	}
+	return opts, nil
+}
+
+// openSSHPrivateKeyKDFRounds returns the bcrypt_pbkdf round count of an
+// encrypted OpenSSH private key. Unprotected keys are rejected.
+func openSSHPrivateKeyKDFRounds(keyBytes []byte) (int, error) {
+	block, _ := pem.Decode(keyBytes)
+	if block == nil || block.Type != openSSHPrivateKeyBlockType {
+		return 0, errors.New("not an OpenSSH private key PEM block")
+	}
+	magic := []byte(openSSHPrivateKeyAuthMagic)
+	if !bytes.HasPrefix(block.Bytes, magic) {
+		return 0, errors.New("missing openssh-key-v1 magic")
+	}
+
+	var outer openSSHEncryptedPrivateKeyWithKDF
+	if err := ssh.Unmarshal(block.Bytes[len(magic):], &outer); err != nil {
+		return 0, fmt.Errorf("could not parse OpenSSH private key wrapper: %w", err)
+	}
+	if outer.CipherName == "none" {
+		return 0, errKeyNotPasswordProtected
+	}
+	opts, err := parseOpenSSHKDFOptions(outer.KdfName, outer.KdfOpts)
+	if err != nil {
+		return 0, fmt.Errorf("could not read OpenSSH KDF options: %w", err)
+	}
+	return int(opts.Rounds), nil
+}
+
 func decryptOpenSSHPrivateBlock(outer openSSHEncryptedPrivateKeyWithKDF, passphrase []byte) ([]byte, error) {
 	switch outer.CipherName {
 	case "none":
 		return outer.PrivKeyBlock, nil
 	case "aes256-ctr":
-		if outer.KdfName != "bcrypt" {
-			return nil, fmt.Errorf("unsupported OpenSSH KDF %q", outer.KdfName)
-		}
 		if len(passphrase) == 0 {
 			return nil, errors.New("passphrase is required")
 		}
 
-		var kdfOptions struct {
-			Salt   []byte
-			Rounds uint32
-		}
-		if err := ssh.Unmarshal([]byte(outer.KdfOpts), &kdfOptions); err != nil {
-			return nil, fmt.Errorf("could not parse OpenSSH bcrypt options: %w", err)
+		kdfOptions, err := parseOpenSSHKDFOptions(outer.KdfName, outer.KdfOpts)
+		if err != nil {
+			return nil, err
 		}
 		k, err := bcryptPBKDFKey(passphrase, kdfOptions.Salt, int(kdfOptions.Rounds), openSSHPrivateKeyCipherKeySize+aes.BlockSize)
 		if err != nil {

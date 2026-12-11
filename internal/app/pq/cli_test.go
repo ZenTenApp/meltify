@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/ZenTenApp/meltify/internal/cliutil"
 	"github.com/ZenTenApp/meltify/internal/sshkey"
 	"golang.org/x/crypto/ssh"
 )
@@ -171,5 +172,31 @@ func TestRunJSONAndCommentOverride(t *testing.T) {
 	}
 	if result.PublicKeyPath != result.PrivateKeyPath+publicKeyFileExtension {
 		t.Fatalf("public path = %q", result.PublicKeyPath)
+	}
+}
+
+func TestCommandAcceptsPositionalKeyPath(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	sourcePath := filepath.Join(dir, "id_ed25519")
+	const sourcePass = "source-passphrase"
+	writeSourceKey(t, sourcePath, sourcePass, "positional comment")
+
+	cmd := newRootCommand(strings.NewReader(""), cliutil.VersionInfo{})
+	cmd.SetArgs([]string{sourcePath, "--passphrase", sourcePass})
+	var stdout, stderr bytes.Buffer
+	cmd.SetOut(&stdout)
+	cmd.SetErr(&stderr)
+	if err := cmd.Execute(); err != nil {
+		t.Fatalf("execute: %v", err)
+	}
+	if !strings.HasSuffix(strings.TrimSpace(stdout.String()), " positional comment") {
+		t.Fatalf("stdout = %q", stdout.String())
+	}
+	if _, err := os.Stat(sourcePath + derivedKeyNameSuffix); err != nil {
+		t.Fatalf("private output missing: %v", err)
+	}
+	if _, err := os.Stat(sourcePath + derivedKeyNameSuffix + publicKeyFileExtension); err != nil {
+		t.Fatalf("public output missing: %v", err)
 	}
 }

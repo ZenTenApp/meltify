@@ -202,12 +202,12 @@ It supports `--subaccount` / `-s` and the same completion/manpage commands as `m
 
 `meltify-pq` loads a password-protected Ed25519 OpenSSH private key and writes a composite `ssh-mldsa44-ed25519` key. The ML-DSA-44 half is derived from the Ed25519 seed with HKDF-SHA256, so one seed rebuilds the whole key deterministically. The tool builds and marshals keys only; it does not sign.
 
-The generated private key defaults to `<key>-mldsa44-ed25519` (0600) and the public key to `<key>-mldsa44-ed25519.pub` (0644). Existing files are not replaced unless `--force` is given. The source passphrase comes from `--passphrase`, `MELTIFY_PASSPHRASE`, or a prompt; the generated key reuses it unless `--new-passphrase` is supplied. `--comment` overrides the source key comment. The public key line is printed to stdout, and the fingerprint and paths to stderr. `--json` prints an object with `algorithm`, `fingerprint`, `publicKey`, `privateKeyPath`, and `publicKeyPath`. Private key text is never printed.
+Pass the source key as the first argument, or use `--key`. The generated private key defaults to `<key>-mldsa44-ed25519` (0600) and the public key to `<key>-mldsa44-ed25519.pub` (0644). Existing files are not replaced unless `--force` is given. The source passphrase comes from `--passphrase`, `MELTIFY_PASSPHRASE`, or a prompt; the generated key reuses it unless `--new-passphrase` is supplied. `--comment` overrides the source key comment. The public key line is printed to stdout, and the fingerprint and paths to stderr. `--json` prints an object with `algorithm`, `fingerprint`, `publicKey`, `privateKeyPath`, and `publicKeyPath`. Private key text is never printed.
 
 ```sh
-MELTIFY_PASSPHRASE=... meltify-pq --key ~/.ssh/id_ed25519
-meltify-pq --key ~/.ssh/id_ed25519 --new-passphrase "new secret"
-meltify-pq --key ~/.ssh/id_ed25519 --comment "work key" --force --json
+MELTIFY_PASSPHRASE=... meltify-pq ~/.ssh/id_ed25519
+meltify-pq ~/.ssh/id_ed25519 --new-passphrase "new secret"
+meltify-pq ~/.ssh/id_ed25519 --comment "work key" --force --json
 ```
 
 The composite key reuses the Ed25519 half, which the composite-signature draft discourages. Treat the generated key as a separate identity and do not reuse the source key where the draft's key-reuse warning applies.

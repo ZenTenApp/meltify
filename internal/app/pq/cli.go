@@ -44,7 +44,7 @@ func newRootCommand(stdin io.Reader, info cliutil.VersionInfo) *cobra.Command {
 	var opts runOptions
 
 	rootCmd := &cobra.Command{
-		Use:   binaryName + " --key <key-path>",
+		Use:   binaryName + " [key-path]",
 		Short: "Create a composite ML-DSA-44 and Ed25519 OpenSSH key from an Ed25519 key",
 		Long: `meltify-pq derives a composite ssh-mldsa44-ed25519 OpenSSH key from a
 password-protected Ed25519 OpenSSH private key.
@@ -53,18 +53,19 @@ The ML-DSA-44 half is derived from the Ed25519 seed with HKDF-SHA256, so the sam
 source seed always builds the same composite key. The tool builds and marshals
 keys only; it does not sign.
 
-The source key is read from --key. Its passphrase comes from --passphrase, the
-MELTIFY_PASSPHRASE environment variable, or an interactive prompt. The generated
-private key uses the same passphrase unless --new-passphrase is given.
+The source key is the first argument, or the value of --key. Its passphrase
+comes from --passphrase, the MELTIFY_PASSPHRASE environment variable, or an
+interactive prompt. The generated private key uses the same passphrase unless
+--new-passphrase is given.
 
 By default the private key is written to <key>-mldsa44-ed25519 (0600) and the
 public key to <key>-mldsa44-ed25519.pub (0644). Existing files are not replaced
 unless --force is given. The public key line is printed to stdout; the
 fingerprint and output paths are printed to stderr. Private key text is never
 printed.`,
-		Example: `  MELTIFY_PASSPHRASE=... meltify-pq --key ~/.ssh/id_ed25519
-  meltify-pq --key ~/.ssh/id_ed25519 --new-passphrase "new secret"
-  meltify-pq --key ~/.ssh/id_ed25519 --comment "work key" --force --json`,
+		Example: `  MELTIFY_PASSPHRASE=... meltify-pq ~/.ssh/id_ed25519
+  meltify-pq ~/.ssh/id_ed25519 --new-passphrase "new secret"
+  meltify-pq ~/.ssh/id_ed25519 --comment "work key" --force --json`,
 		Version:      info.String(),
 		Args:         cobra.MaximumNArgs(1),
 		SilenceUsage: true,
@@ -75,7 +76,7 @@ printed.`,
 				return errors.New("specify the key path with --key or as an argument, not both")
 			}
 			if opts.keyPath == "" {
-				return errors.New("--key is required")
+				return errors.New("a key path is required: pass it as the first argument or with --key")
 			}
 			if cmd.Flags().Changed("passphrase") && opts.passphrase == "" {
 				return errors.New("--passphrase cannot be empty")
@@ -84,10 +85,10 @@ printed.`,
 				return errors.New("--new-passphrase cannot be empty")
 			}
 			opts.commentSet = cmd.Flags().Changed("comment")
-			return run(opts, stdin, os.Stdout, os.Stderr)
+			return run(opts, stdin, cmd.OutOrStdout(), cmd.ErrOrStderr())
 		},
 	}
-	rootCmd.Flags().StringVar(&opts.keyPath, "key", "", "Ed25519 OpenSSH private key path")
+	rootCmd.Flags().StringVar(&opts.keyPath, "key", "", "Ed25519 OpenSSH private key path (alternative to the first argument)")
 	rootCmd.Flags().StringVar(&opts.passphrase, "passphrase", "", "Source key passphrase (default: "+passphraseEnvironment+" or prompt; visible in process arguments)")
 	rootCmd.Flags().StringVar(&opts.newPassphrase, "new-passphrase", "", "Passphrase for the generated key (default: reuse the source passphrase; visible in process arguments)")
 	rootCmd.Flags().StringVar(&opts.comment, "comment", "", "Public key comment (default: reuse the source key comment)")
@@ -100,7 +101,7 @@ printed.`,
 
 func run(opts runOptions, stdin io.Reader, stdout, stderr io.Writer) error {
 	if opts.keyPath == "-" {
-		return errors.New("--key must be a file path so the output paths can be derived")
+		return errors.New("the key path must be a file path so the output paths can be derived")
 	}
 
 	keyBytes, err := sshkey.ReadKey(opts.keyPath, stdin)

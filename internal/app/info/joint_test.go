@@ -1,8 +1,11 @@
 package info
 
 import (
+	"bytes"
 	"crypto/ed25519"
+	"encoding/base64"
 	"encoding/hex"
+	"encoding/pem"
 	"strings"
 	"testing"
 
@@ -22,7 +25,15 @@ func TestPrintJointReportUsesSharedSeed(t *testing.T) {
 		0x18, 0x19, 0x1a, 0x1b, 0x1c, 0x1d, 0x1e, 0x1f,
 	}
 	key := ed25519.NewKeyFromSeed(sourceSeed)
-	material := &sshkey.Material{Key: &key}
+	const (
+		passphrase = "test-passphrase"
+		kdfRounds  = 8
+	)
+	material := &sshkey.Material{
+		Key:             &key,
+		SourcePass:      []byte(passphrase),
+		SourceKDFRounds: kdfRounds,
+	}
 
 	mnemonic, err := derive.Mnemonic24(&key)
 	if err != nil {
@@ -45,10 +56,6 @@ func TestPrintJointReportUsesSharedSeed(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NostrKeysFromMnemonic shared: %v", err)
 	}
-	keyBody, err := sshkey.UnencryptedOpenSSHEd25519KeyBody(sharedSeed)
-	if err != nil {
-		t.Fatalf("UnencryptedOpenSSHEd25519KeyBody: %v", err)
-	}
 
 	captured := captureStdout(func() {
 		if printErr := printJointReport(material, "", bobNpub); printErr != nil {
@@ -57,7 +64,6 @@ func TestPrintJointReportUsesSharedSeed(t *testing.T) {
 	})
 
 	markers := []string{
-		keyBody,
 		hex.EncodeToString(sharedSeed),
 		sharedMnemonic,
 		sharedNostr.Nsec,
@@ -69,12 +75,57 @@ func TestPrintJointReportUsesSharedSeed(t *testing.T) {
 			t.Errorf("output missing %q\nfull output:\n%s", marker, captured)
 		}
 	}
+
+	body := extractBlockBody(t, captured, "OPENSSH PRIVATE KEY")
+	der, err := base64.StdEncoding.DecodeString(body)
+	if err != nil {
+		t.Fatalf("decode printed OpenSSH private key body: %v", err)
+	}
+	pemBytes := pem.EncodeToMemory(&pem.Block{Type: "OPENSSH PRIVATE KEY", Bytes: der})
+	jointKey, err := sshkey.ParseEncryptedEd25519Key(pemBytes, []byte(passphrase))
+	if err != nil {
+		t.Fatalf("printed joint key does not open with the source passphrase: %v", err)
+	}
+	if !bytes.Equal(jointKey.Seed(), sharedSeed) {
+		t.Fatal("printed joint key seed mismatch")
+	}
+	if _, err := sshkey.ParseEncryptedEd25519Key(pemBytes, []byte("wrong")); err == nil {
+		t.Fatal("printed joint key opened with a wrong passphrase")
+	}
+
 	if strings.Contains(captured, sourceNostr.Npub) {
 		t.Error("shared report contains the source identity npub")
 	}
 	if strings.Contains(captured, "BIP39 PASSPHRASE") {
 		t.Error("shared report printed a BIP39 passphrase block")
 	}
+}
+
+func TestPrintJointReportRequiresSourcePassphrase(t *testing.T) {
+	key := ed25519.NewKeyFromSeed(make([]byte, ed25519.SeedSize))
+	material := &sshkey.Material{Key: &key}
+	err := printJointReport(material, "", "npub1kxp3d6alkxx206jgnky6ufssgqwlwrm4ntetvyee5c87326lvh9q0xy0z6")
+	if err == nil || !strings.Contains(err.Error(), "password-protected") {
+		t.Fatalf("printJointReport without passphrase = %v, want password-protected error", err)
+	}
+}
+
+func extractBlockBody(t *testing.T, output, label string) string {
+	t.Helper()
+	begin := "-----BEGIN " + label + "-----"
+	end := "-----END " + label + "-----"
+	lines := strings.Split(output, "\n")
+	for i, line := range lines {
+		if line != begin {
+			continue
+		}
+		if i+1 < len(lines) && lines[i+1] != end {
+			return lines[i+1]
+		}
+		t.Fatalf("empty %s block in output:\n%s", label, output)
+	}
+	t.Fatalf("missing %s block in output:\n%s", label, output)
+	return ""
 }
 
 func TestJointFlagShorthand(t *testing.T) {

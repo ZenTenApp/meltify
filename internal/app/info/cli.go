@@ -185,7 +185,8 @@ BIP39, so their legacy addresses are unaffected.
 of this key's own identity. Each side multiplies its own Nostr secret by the
 other side's x-only public key; the shared ECDH x-coordinate becomes the seed
 of the full report. The shared report always uses an empty BIP39 passphrase.
-The CLI keeps no state.`,
+The shared OpenSSH private key keeps the source key's passphrase and bcrypt KDF
+round count. The CLI keeps no state.`,
 		Example: `  meltify-info ~/.ssh/id_ed25519
   cat ~/.ssh/id_ed25519 | meltify-info
   meltify-info ~/.ssh/id_ed25519 --subaccount subaccount-label
@@ -235,9 +236,16 @@ func runWithOptions(keyPath, subaccount, bip39Passphrase, jointNpub string, stdi
 
 // printJointReport derives the current leaf's Nostr secret, performs the ECDH
 // with the counterparty npub, and prints the full report for the shared seed.
-// The shared report always uses the empty BIP39 passphrase, matching the joint
-// derivation contract.
+// The shared OpenSSH private key keeps the source key's passphrase and bcrypt
+// KDF rounds. The shared report always uses the empty BIP39 passphrase, matching
+// the joint derivation contract.
 func printJointReport(material *sshkey.Material, bip39Passphrase, npub string) error {
+	if len(material.SourcePass) == 0 {
+		return errors.New("--joint requires the source key to be password-protected so meltify can keep the same passphrase")
+	}
+	if material.SourceKDFRounds < 1 {
+		return errors.New("source key bcrypt KDF rounds are unknown")
+	}
 	mnemonic24, err := derive.Mnemonic24(material.Key)
 	if err != nil {
 		return fmt.Errorf("could not generate 24-word MELT mnemonic: %w", err)
@@ -251,7 +259,7 @@ func printJointReport(material *sshkey.Material, bip39Passphrase, npub string) e
 		return fmt.Errorf("could not derive joint seed: %w", err)
 	}
 	key := ed25519.NewKeyFromSeed(seed)
-	keyBody, err := sshkey.UnencryptedOpenSSHEd25519KeyBody(seed)
+	keyBody, err := sshkey.MarshalJointOpenSSHEd25519KeyBody(seed, material.SourcePass, material.SourceKDFRounds)
 	if err != nil {
 		return fmt.Errorf("could not build joint OpenSSH key block: %w", err)
 	}

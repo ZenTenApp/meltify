@@ -33,9 +33,10 @@ go install github.com/ZenTenApp/meltify/cmd/meltify-wireguard@latest
 go install github.com/ZenTenApp/meltify/cmd/meltify-bitchat@latest
 go install github.com/ZenTenApp/meltify/cmd/meltify-jks@latest
 go install github.com/ZenTenApp/meltify/cmd/meltify-multisig@latest
+go install github.com/ZenTenApp/meltify/cmd/meltify-pq@latest
 ```
 
-`meltify-brave`, `meltify-beldex`, `meltify-monero`, and `meltify-polyseed` execute `meltify` internally, so `meltify` must be installed next to them or available in `PATH`. `meltify-info`, `meltify-totp`, `meltify-pgp`, `meltify-onion`, `meltify-rsa`, `meltify-dkim`, `meltify-dnssec`, `meltify-i2p`, `meltify-wireguard`, `meltify-bitchat`, `meltify-jks`, and `meltify-multisig` load the key themselves and do not need `meltify`.
+`meltify-brave`, `meltify-beldex`, `meltify-monero`, and `meltify-polyseed` execute `meltify` internally, so `meltify` must be installed next to them or available in `PATH`. `meltify-info`, `meltify-totp`, `meltify-pgp`, `meltify-onion`, `meltify-rsa`, `meltify-dkim`, `meltify-dnssec`, `meltify-i2p`, `meltify-wireguard`, `meltify-bitchat`, `meltify-jks`, `meltify-multisig`, and `meltify-pq` load the key themselves and do not need `meltify`.
 
 **Docker**:
 
@@ -197,6 +198,22 @@ meltify-rsa ~/.ssh/id_ed25519 --openssl-compatible --output key.pem
 
 It supports `--subaccount` / `-s` and the same completion/manpage commands as `meltify`. Like `meltify-info`, it loads the key itself and does not need the `meltify` binary.
 
+## PQ (ML-DSA-44 + Ed25519)
+
+`meltify-pq` loads a password-protected Ed25519 OpenSSH private key and writes a composite `ssh-mldsa44-ed25519` key. The ML-DSA-44 half is derived from the Ed25519 seed with HKDF-SHA256, so one seed rebuilds the whole key deterministically. The tool builds and marshals keys only; it does not sign.
+
+Pass the source key as the first argument, or use `--key`. The generated private key defaults to `<key>-mldsa44-ed25519` (0600) and the public key to `<key>-mldsa44-ed25519.pub` (0644). Existing files are not replaced unless `--force` is given. The source passphrase comes from `--passphrase`, `MELTIFY_PASSPHRASE`, or a prompt; the generated key reuses it unless `--new-passphrase` is supplied. `--comment` overrides the source key comment. The public key line is printed to stdout, and the fingerprint and paths to stderr. `--json` prints an object with `algorithm`, `fingerprint`, `publicKey`, `privateKeyPath`, and `publicKeyPath`. Private key text is never printed.
+
+```sh
+MELTIFY_PASSPHRASE=... meltify-pq ~/.ssh/id_ed25519
+meltify-pq ~/.ssh/id_ed25519 --new-passphrase "new secret"
+meltify-pq ~/.ssh/id_ed25519 --comment "work key" --force --json
+```
+
+The composite key reuses the Ed25519 half, which the composite-signature draft discourages. Treat the generated key as a separate identity and do not reuse the source key where the draft's key-reuse warning applies.
+
+It supports the same completion/manpage commands as `meltify`. Like `meltify-info`, it loads the key itself and does not need the `meltify` binary.
+
 ## DKIM
 
 `meltify-dkim` loads an Ed25519 OpenSSH private key and derives a deterministic DKIM RSA keypair. The private key is unencrypted PKCS#8 PEM (`BEGIN PRIVATE KEY`), not passphrase-protected. `--selector` defaults to `mail`. `--bits` defaults to 4096 (2048 and 3072 are also accepted). Pass `--domain` to write `config/dkim/<domain>/<selector>.private` (0600) and `.public` (the DNS TXT value). Pass `--output <path>` to write only the private key.
@@ -327,6 +344,7 @@ meltify-wireguard completion bash
 meltify-bitchat completion bash
 meltify-jks completion bash
 meltify-multisig completion bash
+meltify-pq completion bash
 ```
 
 Generate a roff man page:
@@ -349,6 +367,7 @@ meltify-wireguard man
 meltify-bitchat man
 meltify-jks man
 meltify-multisig man
+meltify-pq man
 ```
 
 ## Multisig (BIP48 keystore policy)

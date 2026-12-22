@@ -94,6 +94,68 @@ func TestMarshalJointOpenSSHEd25519KeyBodyUsesSourcePassphraseAndRounds(t *testi
 	}
 }
 
+func TestMarshalJointOpenSSHEd25519KeyBodyIsDeterministic(t *testing.T) {
+	seed, err := hexDecode(jointSeedHex)
+	if err != nil {
+		t.Fatalf("decode seed: %v", err)
+	}
+	pass := []byte("test-passphrase")
+
+	first, err := MarshalJointOpenSSHEd25519KeyBody(seed, pass, 8)
+	if err != nil {
+		t.Fatalf("MarshalJointOpenSSHEd25519KeyBody: %v", err)
+	}
+	second, err := MarshalJointOpenSSHEd25519KeyBody(seed, pass, 8)
+	if err != nil {
+		t.Fatalf("MarshalJointOpenSSHEd25519KeyBody: %v", err)
+	}
+	if first != second {
+		t.Fatal("joint key body differs between runs")
+	}
+
+	otherPass, err := MarshalJointOpenSSHEd25519KeyBody(seed, []byte("other-passphrase"), 8)
+	if err != nil {
+		t.Fatalf("MarshalJointOpenSSHEd25519KeyBody: %v", err)
+	}
+	if first == otherPass {
+		t.Fatal("joint key body does not depend on the passphrase")
+	}
+}
+
+// TestMarshalJointOpenSSHEd25519KeyBodyVectors pins the deterministic bodies to
+// values produced by meltify-ts 1.16.0. If these fail, the two implementations
+// no longer agree on the joint report.
+func TestMarshalJointOpenSSHEd25519KeyBodyVectors(t *testing.T) {
+	seed, err := hexDecode(jointSeedHex)
+	if err != nil {
+		t.Fatalf("decode seed: %v", err)
+	}
+	pass := []byte("test-passphrase")
+
+	vectors := []struct {
+		rounds int
+		body   string
+	}{
+		{
+			rounds: 8,
+			body:   "b3BlbnNzaC1rZXktdjEAAAAACmFlczI1Ni1jdHIAAAAGYmNyeXB0AAAAGAAAABCLMHIvFQQrN3AmVjRiWWLuAAAACAAAAAEAAAAzAAAAC3NzaC1lZDI1NTE5AAAAIClAD+i2lfKEqUrWYH+sNIgENvY3RDK9LbkGxQw7W+sgAAAAoD4QZFjflM9Ohcatw1FIBa3UEeElXNfVGvEUg2zCXKngOQ9DDEV+GBaCU2qYuV3DyHjuLkLtolOfDniim81d/f6sTwsvOdxO6tVv3W13DZYzzHoJQaoO1ZKVJpesF2YNK/ia7/Oq+ibPNXPx1MJNd0T/1X3kgobQTv9M/MEeFZKtBNBw10H97ZJj6RMnE8HYZfCad3xsEPr2gIAnIdjz+G4=",
+		},
+		{
+			rounds: 16,
+			body:   "b3BlbnNzaC1rZXktdjEAAAAACmFlczI1Ni1jdHIAAAAGYmNyeXB0AAAAGAAAABCLMHIvFQQrN3AmVjRiWWLuAAAAEAAAAAEAAAAzAAAAC3NzaC1lZDI1NTE5AAAAIClAD+i2lfKEqUrWYH+sNIgENvY3RDK9LbkGxQw7W+sgAAAAoIUwXYIyWYA0b8CtOMio7zVf5+caN7LIP2dsO9FSSbgaKnztTOKE3ilWtmyYCP3WyCTWAle+buPJFYr3Kd0K72cJk/Bj6MXNhQGcVpGsHLWlwoorQKdws6iC9a7XVuwR6iti8OhzJnvpc8npOlqOoqR+EHSaXnNXKUTUy2FNpwW73E0T0CWj65NXicLAIBcVczRa32d3AjdrQhb41D1I9Yk=",
+		},
+	}
+	for _, vector := range vectors {
+		body, err := MarshalJointOpenSSHEd25519KeyBody(seed, pass, vector.rounds)
+		if err != nil {
+			t.Fatalf("rounds %d: MarshalJointOpenSSHEd25519KeyBody: %v", vector.rounds, err)
+		}
+		if body != vector.body {
+			t.Errorf("rounds %d: body = %s, want %s", vector.rounds, body, vector.body)
+		}
+	}
+}
+
 func TestMarshalJointOpenSSHEd25519KeyBodyRejectsBadInput(t *testing.T) {
 	seed := make([]byte, ed25519.SeedSize)
 	if _, err := MarshalJointOpenSSHEd25519KeyBody(make([]byte, 31), []byte("pass"), 1); err == nil {

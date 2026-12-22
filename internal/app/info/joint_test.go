@@ -101,6 +101,37 @@ func TestPrintJointReportUsesSharedSeed(t *testing.T) {
 	}
 }
 
+func TestPrintJointReportIsDeterministic(t *testing.T) {
+	t.Setenv("NO_COLOR", "1")
+
+	const bobNpub = "npub1kxp3d6alkxx206jgnky6ufssgqwlwrm4ntetvyee5c87326lvh9q0xy0z6"
+	sourceSeed := []byte{
+		0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07,
+		0x08, 0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x0e, 0x0f,
+		0x10, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17,
+		0x18, 0x19, 0x1a, 0x1b, 0x1c, 0x1d, 0x1e, 0x1f,
+	}
+	key := ed25519.NewKeyFromSeed(sourceSeed)
+	material := &sshkey.Material{
+		Key:             &key,
+		SourcePass:      []byte("test-passphrase"),
+		SourceKDFRounds: 8,
+	}
+
+	render := func() string {
+		return captureStdout(func() {
+			if err := printJointReport(material, "", bobNpub); err != nil {
+				t.Fatalf("printJointReport: %v", err)
+			}
+		})
+	}
+
+	first, second := render(), render()
+	if first != second {
+		t.Errorf("joint report differs between runs\nfirst:\n%s\nsecond:\n%s", first, second)
+	}
+}
+
 func TestPrintJointReportRequiresSourcePassphrase(t *testing.T) {
 	key := ed25519.NewKeyFromSeed(make([]byte, ed25519.SeedSize))
 	material := &sshkey.Material{Key: &key}

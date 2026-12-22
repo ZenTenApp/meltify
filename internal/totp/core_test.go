@@ -4,95 +4,108 @@ import (
 	"encoding/hex"
 	"strings"
 	"testing"
+
+	"github.com/ZenTenApp/meltify/internal/derive"
 )
 
-func paritySeed() []byte {
-	seed := make([]byte, 32)
-	for i := range seed {
-		seed[i] = byte(i)
+func keyMaterialForSeed(t *testing.T, seed []byte) []byte {
+	t.Helper()
+	keys, err := derive.NostrKeysFromSeed(seed, "")
+	if err != nil {
+		t.Fatalf("NostrKeysFromSeed: %v", err)
 	}
-	return seed
+	privKey, err := hex.DecodeString(keys.PrivKeyHex)
+	if err != nil {
+		t.Fatalf("decode Nostr private key: %v", err)
+	}
+	material, err := KeyMaterialFromNostrPrivateKey(privKey)
+	if err != nil {
+		t.Fatalf("KeyMaterialFromNostrPrivateKey: %v", err)
+	}
+	return material
 }
 
+// TestParityVectors pins the seed -> NIP-06 key -> SHA256(priv)[0..20] ladder
+// and the RFC 6238 codes. The vectors match test/totp.golden.test.ts in
+// meltify-ts.
 func TestParityVectors(t *testing.T) {
 	t.Parallel()
 
 	cases := []struct {
-		name        string
-		url         string
-		label       string
-		issuer      string
-		account     string
-		wantSource  string
-		wantIssuer  string
-		wantAccount string
-		wantHex     string
-		wantBase32  string
-		wantURI     string
-		wantCode    string
+		name       string
+		identity   string
+		wantPriv   string
+		wantHex    string
+		wantBase32 string
+		wantCodes  map[int64]string
 	}{
 		{
-			name:        "url github",
-			url:         "https://github.com",
-			account:     "alice",
-			wantSource:  "https://github.com",
-			wantIssuer:  "github.com",
-			wantAccount: "alice",
-			wantHex:     "87a8d843c264a790b61f17c2068a522d8a4fb721",
-			wantBase32:  "Q6UNQQ6CMSTZBNQ7C7BANCSSFWFE7NZB",
-			wantURI:     "otpauth://totp/github.com:alice?secret=Q6UNQQ6CMSTZBNQ7C7BANCSSFWFE7NZB&issuer=github.com&algorithm=SHA1&digits=6&period=30",
-			wantCode:    "317157",
+			name:       "sequential seed",
+			identity:   "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+			wantPriv:   "74c6055bb13b0cb84e323c6115b7c6837e6b8c563b8e027264b6ffcb6b5f16ab",
+			wantHex:    "afdb46d36b59bc9528c8353d2d2cebfb73c6c5b2",
+			wantBase32: "V7NUNU3LLG6JKKGIGU6S2LHL7NZ4NRNS",
+			wantCodes: map[int64]string{
+				59:         "761707",
+				1700000000: "332982",
+				1765400039: "066585",
+				1765400040: "236294",
+			},
 		},
 		{
-			name:        "label",
-			label:       "mail.example",
-			wantSource:  "mail.example",
-			wantIssuer:  "mail.example",
-			wantAccount: "mail.example",
-			wantHex:     "0df54a37af5413f1d23354593815e44b8fc61508",
-			wantBase32:  "BX2UUN5PKQJ7DURTKRMTQFPEJOH4MFII",
-			wantURI:     "otpauth://totp/mail.example:mail.example?secret=BX2UUN5PKQJ7DURTKRMTQFPEJOH4MFII&issuer=mail.example&algorithm=SHA1&digits=6&period=30",
-			wantCode:    "446273",
+			name:       "all-zero seed",
+			identity:   strings.Repeat("00", 32),
+			wantPriv:   "132f7c29e20fea96e9d11f221b0cf8a126d9f0966ed4963e1e00dae1d73ce855",
+			wantHex:    "4392ee76e1b217eb5ee76cec8e0f242ff45d8823",
+			wantBase32: "IOJO45XBWIL6WXXHNTWI4DZEF72F3CBD",
+			wantCodes: map[int64]string{
+				59:         "022454",
+				1700000000: "389272",
+				1765400039: "541820",
+				1765400040: "239842",
+			},
 		},
 		{
-			name:        "url port and unicode",
-			url:         "http://www.example.com:8080/x",
-			issuer:      "My Bank",
-			account:     "Jöhn Döe",
-			wantSource:  "http://www.example.com:8080",
-			wantIssuer:  "My Bank",
-			wantAccount: "Jöhn Döe",
-			wantHex:     "f5bd78d15cb5873420c74ac8ef9086f7844be5a6",
-			wantBase32:  "6W6XRUK4WWDTIIGHJLEO7EEG66CEXZNG",
-			wantURI:     "otpauth://totp/My%20Bank:J%C3%B6hn%20D%C3%B6e?secret=6W6XRUK4WWDTIIGHJLEO7EEG66CEXZNG&issuer=My+Bank&algorithm=SHA1&digits=6&period=30",
-			wantCode:    "836990",
+			name:       "all-ones seed",
+			identity:   strings.Repeat("ff", 32),
+			wantPriv:   "863306b76a1b235a69b2d32548027b3ace38d838ba9e642c6fa5b5d718a03b44",
+			wantHex:    "3fc5fd45b46fcae7e78cca6d0a65900c5a1f4e51",
+			wantBase32: "H7C72RNUN7FOPZ4MZJWQUZMQBRNB6TSR",
+			wantCodes: map[int64]string{
+				59:         "576519",
+				1700000000: "004935",
+				1765400039: "533094",
+				1765400040: "741203",
+			},
 		},
 	}
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			result, err := Generate(paritySeed(), Request{
-				URL:       tc.url,
-				Label:     tc.label,
-				Issuer:    tc.issuer,
-				Account:   tc.account,
+			seed, err := hex.DecodeString(tc.identity)
+			if err != nil {
+				t.Fatalf("decode identity: %v", err)
+			}
+			keys, err := derive.NostrKeysFromSeed(seed, "")
+			if err != nil {
+				t.Fatalf("NostrKeysFromSeed: %v", err)
+			}
+			if keys.PrivKeyHex != tc.wantPriv {
+				t.Errorf("nostr private key = %s, want %s", keys.PrivKeyHex, tc.wantPriv)
+			}
+
+			material := keyMaterialForSeed(t, seed)
+			result, err := Generate(material, Request{
+				URL:       "https://github.com",
+				Account:   "alice",
 				Algorithm: AlgorithmSHA1,
 				Digits:    6,
-				Period:    30,
-				TimeMs:    1700000000000,
+				Period:    60,
+				TimeMs:    1700000000 * 1000,
 			})
 			if err != nil {
 				t.Fatalf("Generate: %v", err)
-			}
-			if result.Source != tc.wantSource {
-				t.Errorf("source = %q, want %q", result.Source, tc.wantSource)
-			}
-			if result.Issuer != tc.wantIssuer {
-				t.Errorf("issuer = %q, want %q", result.Issuer, tc.wantIssuer)
-			}
-			if result.Account != tc.wantAccount {
-				t.Errorf("account = %q, want %q", result.Account, tc.wantAccount)
 			}
 			if got := hex.EncodeToString(result.Secret); got != tc.wantHex {
 				t.Errorf("secret hex = %s, want %s", got, tc.wantHex)
@@ -100,13 +113,53 @@ func TestParityVectors(t *testing.T) {
 			if result.SecretBase32 != tc.wantBase32 {
 				t.Errorf("base32 = %s, want %s", result.SecretBase32, tc.wantBase32)
 			}
-			if result.URI != tc.wantURI {
-				t.Errorf("uri = %s, want %s", result.URI, tc.wantURI)
+			wantURI := "otpauth://totp/?secret=" + tc.wantBase32 + "&algorithm=SHA1&digits=6&period=60"
+			if result.URI != wantURI {
+				t.Errorf("uri = %s, want %s", result.URI, wantURI)
 			}
-			if result.Code != tc.wantCode {
-				t.Errorf("code = %s, want %s", result.Code, tc.wantCode)
+			for at, want := range tc.wantCodes {
+				got, codeErr := ComputeCode(result.Secret, AlgorithmSHA1, 6, 60, at*1000)
+				if codeErr != nil {
+					t.Fatalf("ComputeCode at %d: %v", at, codeErr)
+				}
+				if got != want {
+					t.Errorf("code at %d = %s, want %s", at, got, want)
+				}
 			}
 		})
+	}
+}
+
+func TestTargetDoesNotChangeSecret(t *testing.T) {
+	t.Parallel()
+	seed, err := hex.DecodeString("000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f")
+	if err != nil {
+		t.Fatalf("decode identity: %v", err)
+	}
+	material := keyMaterialForSeed(t, seed)
+
+	request := func(req Request) *Result {
+		t.Helper()
+		req.Algorithm = AlgorithmSHA1
+		req.Digits = 6
+		req.Period = 60
+		result, genErr := Generate(material, req)
+		if genErr != nil {
+			t.Fatalf("Generate: %v", genErr)
+		}
+		return result
+	}
+	byURL := request(Request{URL: "https://github.com", Account: "alice"})
+	byLabel := request(Request{Label: "mail.example", Account: "bob"})
+
+	if hex.EncodeToString(byURL.Secret) != hex.EncodeToString(byLabel.Secret) {
+		t.Fatal("target changed the secret")
+	}
+	if byURL.URI != byLabel.URI {
+		t.Fatalf("target changed the uri: %s != %s", byURL.URI, byLabel.URI)
+	}
+	if strings.Contains(byURL.URI, "issuer") || strings.Contains(byURL.URI, "totp/github.com") {
+		t.Fatalf("uri carries a label or issuer: %s", byURL.URI)
 	}
 }
 
@@ -200,8 +253,11 @@ func TestNormalizeTextOrderAndControls(t *testing.T) {
 func TestValidation(t *testing.T) {
 	t.Parallel()
 
-	if _, err := DeriveSecret(make([]byte, 31), "a", "b", "c"); err == nil || !strings.Contains(err.Error(), "expected a 32-byte seed") {
-		t.Fatalf("short seed error = %v", err)
+	if _, err := DeriveSecret(make([]byte, 31)); err == nil || !strings.Contains(err.Error(), "expected 32 bytes of key material") {
+		t.Fatalf("short key material error = %v", err)
+	}
+	if _, err := KeyMaterialFromNostrPrivateKey(make([]byte, 31)); err == nil || !strings.Contains(err.Error(), "expected a 32-byte nostr private key") {
+		t.Fatalf("short nostr key error = %v", err)
 	}
 	if _, err := CanonicalizeTarget("https://example.com", "example", "", ""); err == nil {
 		t.Fatal("both url and label succeeded")

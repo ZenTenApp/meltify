@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/ZenTenApp/meltify/internal/cliutil"
+	"github.com/ZenTenApp/meltify/internal/derive"
 	"github.com/ZenTenApp/meltify/internal/sshkey"
 	"github.com/ZenTenApp/meltify/internal/termout"
 	coretotp "github.com/ZenTenApp/meltify/internal/totp"
@@ -55,8 +56,12 @@ current code.
 
 Pass exactly one target: --url <url> or --label <label>. A URL is reduced to its
 WHATWG origin, so https://GitHub.com/login?x=1 becomes https://github.com. A label
-is normalized with NFKC. --issuer and --account override the hostname or label
-used in the otpauth URI.
+is normalized with NFKC. The target, --issuer, and --account are shown in the
+report but do not change the secret: one identity has one TOTP secret.
+
+The secret is SHA-256 of the NIP-06 Nostr private key, truncated to 20 bytes.
+The default period is 60 seconds, the otpauth URI carries no label or issuer,
+and both match the Kinds app.
 
 The OpenSSH private key must be password-protected. The passphrase is read from
 --passphrase, then MELTIFY_PASSPHRASE, then an interactive prompt. Use --subaccount
@@ -153,7 +158,12 @@ func runWithOptions(opts options) error {
 		return err
 	}
 
-	result, err := coretotp.Generate(seed, coretotp.Request{
+	keyMaterial, err := totpKeyMaterial(seed)
+	if err != nil {
+		return err
+	}
+
+	result, err := coretotp.Generate(keyMaterial, coretotp.Request{
 		URL:       opts.rawURL,
 		Label:     opts.label,
 		Issuer:    opts.issuer,
@@ -194,6 +204,24 @@ func loadSeed(keyPath string, stdin io.Reader, passphraseFlag string, passphrase
 		return nil, err //nolint:wrapcheck // Preserve the totp-input code and message.
 	}
 	return seed, nil
+}
+
+// totpKeyMaterial turns a 32-byte Ed25519 seed into the TOTP key material:
+// SHA-256 of the NIP-06 Nostr private key. This matches meltify-ts.
+func totpKeyMaterial(seed []byte) ([]byte, error) {
+	keys, err := derive.NostrKeysFromSeed(seed, "")
+	if err != nil {
+		return nil, fmt.Errorf("could not derive Nostr keys: %w", err)
+	}
+	privKey, err := hex.DecodeString(keys.PrivKeyHex)
+	if err != nil {
+		return nil, fmt.Errorf("could not decode Nostr private key: %w", err)
+	}
+	keyMaterial, err := coretotp.KeyMaterialFromNostrPrivateKey(privKey)
+	if err != nil {
+		return nil, err //nolint:wrapcheck // Preserve the totp-input code and message.
+	}
+	return keyMaterial, nil
 }
 
 // readPassword is replaced in tests.

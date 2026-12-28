@@ -268,7 +268,7 @@ It supports `--subaccount` / `-s` and the same completion/manpage commands as `m
 
 ## TOTP
 
-`meltify-totp` loads an Ed25519 OpenSSH private key and derives a deterministic RFC 6238 TOTP secret and code. Pass exactly one target: `--url` reduces an http(s) URL to its canonical origin, or `--label` uses an NFKC-normalized label. `--issuer` and `--account` override the default fields in the `otpauth://` URI.
+`meltify-totp` loads an Ed25519 OpenSSH private key and derives a deterministic RFC 6238 TOTP secret and code. Pass exactly one target: `--url` reduces an http(s) URL to its canonical origin, or `--label` uses an NFKC-normalized label. The target, `--issuer`, and `--account` are shown in the report but do not change the secret.
 
 ```sh
 meltify-totp ~/.ssh/id_ed25519 --url https://github.com --account alice
@@ -278,7 +278,7 @@ meltify-totp ~/.ssh/id_ed25519 --label mail.example --algorithm SHA256 --digits 
 meltify-totp ~/.ssh/id_ed25519 --label mail.example --at 1700000000 --json
 ```
 
-The secret comes from HKDF-SHA256 over the 32-byte seed with the fixed `meltify-totp/v1` domain label and the `source|issuer|account` triple. The default algorithm is SHA1, the default digit count is 6, and the default period is 30 seconds. `--at` takes Unix seconds and affects only the displayed code, not the secret. `--json` prints `source`, `issuer`, `account`, `secretHex`, `secretBase32`, `uri`, `algorithm`, `digits`, `period`, and `code` in that order.
+The secret is `SHA256(nostr private key)[0..20]`, where the Nostr private key is the NIP-06 secp256k1 scalar derived from the key's seed, or from the subaccount seed when `--subaccount` is set. This matches meltify-ts and the Kinds app: one identity has one TOTP secret. The default algorithm is SHA1, the default digit count is 6, and the default period is 60 seconds. The `otpauth://` URI carries no label and no issuer. `--at` takes Unix seconds and affects only the displayed code, not the secret. `--json` prints `source`, `issuer`, `account`, `secretHex`, `secretBase32`, `uri`, `algorithm`, `digits`, `period`, and `code` in that order.
 
 The passphrase is read from `--passphrase`, then `MELTIFY_PASSPHRASE`, then an interactive prompt. It supports `--subaccount` / `-s` and the same completion/manpage commands as `meltify`. Like `meltify-info`, it loads the key itself and does not need the `meltify` binary. The secret and the `otpauth://` URI are bearer material: do not pipe them to logs or share them.
 

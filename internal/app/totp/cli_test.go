@@ -77,7 +77,7 @@ func TestExecuteJSONParity(t *testing.T) {
 	if runErr != nil {
 		t.Fatalf("Execute: %v", runErr)
 	}
-	if !strings.Contains(out, `"code":"317157"`) {
+	if !strings.Contains(out, `"code":"332982"`) {
 		t.Fatalf("stdout missing parity code: %s", out)
 	}
 }
@@ -103,7 +103,7 @@ func TestRunWithOptionsJSONParity(t *testing.T) {
 			account:    "alice",
 			algorithm:  coretotp.AlgorithmSHA1,
 			digits:     6,
-			period:     30,
+			period:     60,
 			at:         1700000000,
 			atSet:      true,
 			json:       true,
@@ -113,7 +113,7 @@ func TestRunWithOptionsJSONParity(t *testing.T) {
 		t.Fatalf("runWithOptions: %v", runErr)
 	}
 
-	want := `{"source":"https://github.com","issuer":"github.com","account":"alice","secretHex":"87a8d843c264a790b61f17c2068a522d8a4fb721","secretBase32":"Q6UNQQ6CMSTZBNQ7C7BANCSSFWFE7NZB","uri":"otpauth://totp/github.com:alice?secret=Q6UNQQ6CMSTZBNQ7C7BANCSSFWFE7NZB&issuer=github.com&algorithm=SHA1&digits=6&period=30","algorithm":"SHA1","digits":6,"period":30,"code":"317157"}
+	want := `{"source":"https://github.com","issuer":"github.com","account":"alice","secretHex":"afdb46d36b59bc9528c8353d2d2cebfb73c6c5b2","secretBase32":"V7NUNU3LLG6JKKGIGU6S2LHL7NZ4NRNS","uri":"otpauth://totp/?secret=V7NUNU3LLG6JKKGIGU6S2LHL7NZ4NRNS&algorithm=SHA1&digits=6&period=60","algorithm":"SHA1","digits":6,"period":60,"code":"332982"}
 `
 	if out != want {
 		t.Fatalf("stdout = %s\nwant = %s", out, want)
@@ -124,12 +124,12 @@ func TestRenderText(t *testing.T) {
 	t.Parallel()
 	result := &coretotp.Result{
 		Target:       coretotp.Target{Source: "https://github.com", Issuer: "github.com", Account: "alice"},
-		SecretBase32: "Q6UNQQ6CMSTZBNQ7C7BANCSSFWFE7NZB",
-		URI:          "otpauth://totp/github.com:alice?secret=Q6UNQQ6CMSTZBNQ7C7BANCSSFWFE7NZB&issuer=github.com&algorithm=SHA1&digits=6&period=30",
+		SecretBase32: "V7NUNU3LLG6JKKGIGU6S2LHL7NZ4NRNS",
+		URI:          "otpauth://totp/?secret=V7NUNU3LLG6JKKGIGU6S2LHL7NZ4NRNS&algorithm=SHA1&digits=6&period=60",
 		Algorithm:    "SHA1",
 		Digits:       6,
-		Period:       30,
-		Code:         "317157",
+		Period:       60,
+		Code:         "332982",
 	}
 
 	out := captureStdout(t, func() {
@@ -138,11 +138,11 @@ func TestRenderText(t *testing.T) {
 
 	want := "\n" +
 		"-----BEGIN TOTP SECRET (BASE32)-----\n" +
-		"Q6UNQQ6CMSTZBNQ7C7BANCSSFWFE7NZB\n" +
+		"V7NUNU3LLG6JKKGIGU6S2LHL7NZ4NRNS\n" +
 		"-----END TOTP SECRET (BASE32)-----\n" +
 		"\n" +
 		"-----BEGIN OTPAUTH URI-----\n" +
-		"otpauth://totp/github.com:alice?secret=Q6UNQQ6CMSTZBNQ7C7BANCSSFWFE7NZB&issuer=github.com&algorithm=SHA1&digits=6&period=30\n" +
+		"otpauth://totp/?secret=V7NUNU3LLG6JKKGIGU6S2LHL7NZ4NRNS&algorithm=SHA1&digits=6&period=60\n" +
 		"-----END OTPAUTH URI-----\n" +
 		"\n" +
 		"-----BEGIN TOTP DETAILS-----\n" +
@@ -151,8 +151,8 @@ func TestRenderText(t *testing.T) {
 		"account:alice\n" +
 		"algorithm:SHA1\n" +
 		"digits:6\n" +
-		"period:30\n" +
-		"code:317157\n" +
+		"period:60\n" +
+		"code:332982\n" +
 		"-----END TOTP DETAILS-----\n" +
 		"\n"
 	if out != want {
@@ -173,6 +173,18 @@ func TestSubaccountChangesDerivedSecret(t *testing.T) {
 	}
 	if string(base) == string(sub) {
 		t.Fatal("subaccount did not change the seed")
+	}
+
+	baseMaterial, err := totpKeyMaterial(base)
+	if err != nil {
+		t.Fatalf("totpKeyMaterial base: %v", err)
+	}
+	subMaterial, err := totpKeyMaterial(sub)
+	if err != nil {
+		t.Fatalf("totpKeyMaterial subaccount: %v", err)
+	}
+	if string(baseMaterial) == string(subMaterial) {
+		t.Fatal("subaccount did not change the key material")
 	}
 }
 

@@ -1,6 +1,7 @@
 package derive
 
 import (
+	"crypto/ed25519"
 	"fmt"
 
 	nostr "github.com/nbd-wtf/go-nostr"
@@ -53,4 +54,18 @@ func NostrKeysFromMnemonic(mnemonic, bip39Passphrase string) (*NostrKeys, error)
 		PubKeyHex:  publicKeyHex,
 		PrivKeyHex: privateKeyHex,
 	}, nil
+}
+
+// NostrKeysFromSeed derives Nostr keys from a 32-byte Ed25519 seed. The seed
+// becomes the BIP39 entropy of the 24-word phrase, matching the identity report.
+func NostrKeysFromSeed(seed []byte, bip39Passphrase string) (*NostrKeys, error) {
+	if len(seed) != ed25519.SeedSize {
+		return nil, fmt.Errorf("expected a 32-byte Ed25519 seed, got %d", len(seed))
+	}
+	key := ed25519.NewKeyFromSeed(seed)
+	mnemonic, err := Mnemonic24(&key)
+	if err != nil {
+		return nil, err
+	}
+	return NostrKeysFromMnemonic(mnemonic, bip39Passphrase)
 }

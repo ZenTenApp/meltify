@@ -1,9 +1,9 @@
-// Package totp derives deterministic RFC 6238 TOTP secrets and codes from an
-// Ed25519 seed. It performs no I/O.
+// Package totp derives deterministic RFC 6238 TOTP secrets and codes from a
+// Nostr identity. The secret is SHA-256 of the NIP-06 secp256k1 private key,
+// truncated to 160 bits. It performs no I/O.
 package totp
 
 import (
-	"crypto/hkdf"
 	"crypto/hmac"
 	"crypto/sha1" //nolint:gosec // SHA1 is required by RFC 6238 and TOTP defaults.
 	"crypto/sha256"
@@ -33,9 +33,9 @@ const (
 	// DefaultDigits is the default number of decimal code digits.
 	DefaultDigits = 6
 	// DefaultPeriod is the default time step in seconds.
-	DefaultPeriod = 30
+	DefaultPeriod = 60
 
-	// SecretLength is the HKDF output length in bytes. RFC 4226 recommends
+	// SecretLength is the TOTP secret length in bytes. RFC 4226 recommends
 	// 160 bits, which is also one Base32 group of 32 characters.
 	SecretLength = 20
 
@@ -47,8 +47,6 @@ const (
 	KindURL = "url"
 	// KindLabel marks a target canonicalized from a label.
 	KindLabel = "label"
-
-	versionLabel = "meltify-totp/v1"
 )
 
 // InputError is returned for every invalid TOTP input.
@@ -116,7 +114,9 @@ type Result struct {
 }
 
 // Generate canonicalizes the target, derives the secret, and computes the code.
-func Generate(seed []byte, req Request) (*Result, error) {
+// keyMaterial is SHA-256 of the Nostr private key, as returned by
+// KeyMaterialFromNostrPrivateKey.
+func Generate(keyMaterial []byte, req Request) (*Result, error) {
 	algorithm, digits, period, err := normalizeCodeOptions(req.Algorithm, req.Digits, req.Period)
 	if err != nil {
 		return nil, err
@@ -129,12 +129,12 @@ func Generate(seed []byte, req Request) (*Result, error) {
 	if err != nil {
 		return nil, err
 	}
-	secret, err := DeriveSecret(seed, target.Source, target.Issuer, target.Account)
+	secret, err := DeriveSecret(keyMaterial)
 	if err != nil {
 		return nil, err
 	}
 	secretBase32 := EncodeSecret(secret)
-	uri, err := BuildURI(target, secretBase32, algorithm, digits, period)
+	uri, err := BuildURI(secretBase32, algorithm, digits, period)
 	if err != nil {
 		return nil, err
 	}
@@ -156,17 +156,24 @@ func Generate(seed []byte, req Request) (*Result, error) {
 	}, nil
 }
 
-// DeriveSecret performs HKDF-SHA256 extract-then-expand on the 32-byte seed.
-func DeriveSecret(seed []byte, source, issuer, account string) ([]byte, error) {
-	if len(seed) != seedSize {
-		return nil, inputErrorf("expected a 32-byte seed, got %d", len(seed))
+// KeyMaterialFromNostrPrivateKey returns SHA-256 of the NIP-06 secp256k1
+// private key. Do not pass the OpenSSH Ed25519 seed directly.
+func KeyMaterialFromNostrPrivateKey(nostrPrivateKey []byte) ([]byte, error) {
+	if len(nostrPrivateKey) != seedSize {
+		return nil, inputErrorf("expected a 32-byte nostr private key, got %d", len(nostrPrivateKey))
 	}
+	sum := sha256.Sum256(nostrPrivateKey)
+	return sum[:], nil
+}
 
-	info := versionLabel + "\x00" + source + "\x00" + issuer + "\x00" + account
-	secret, err := hkdf.Key(sha256.New, seed, []byte(versionLabel), info, SecretLength)
-	if err != nil {
-		return nil, inputErrorf("could not derive secret: %v", err)
+// DeriveSecret truncates the 32-byte key material to the TOTP secret length.
+// The target does not change the secret.
+func DeriveSecret(keyMaterial []byte) ([]byte, error) {
+	if len(keyMaterial) != seedSize {
+		return nil, inputErrorf("expected 32 bytes of key material, got %d", len(keyMaterial))
 	}
+	secret := make([]byte, SecretLength)
+	copy(secret, keyMaterial[:SecretLength])
 	return secret, nil
 }
 
@@ -311,8 +318,9 @@ func EncodeSecret(secret []byte) string {
 	return base32.StdEncoding.WithPadding(base32.NoPadding).EncodeToString(secret)
 }
 
-// BuildURI builds the otpauth URI in the fixed parameter order.
-func BuildURI(target Target, secretBase32, algorithm string, digits, period int) (string, error) {
+// BuildURI builds the otpauth URI in the fixed parameter order. The URI
+// carries no label and no issuer, matching the Kinds app.
+func BuildURI(secretBase32, algorithm string, digits, period int) (string, error) {
 	algorithm, digits, period, err := normalizeCodeOptions(algorithm, digits, period)
 	if err != nil {
 		return "", err
@@ -321,13 +329,11 @@ func BuildURI(target Target, secretBase32, algorithm string, digits, period int)
 		return "", inputErrorf("secret must not be empty")
 	}
 
-	labelPath := encodeURIComponent(target.Issuer) + ":" + encodeURIComponent(target.Account)
 	query := "secret=" + formEncode(secretBase32) +
-		"&issuer=" + formEncode(target.Issuer) +
 		"&algorithm=" + formEncode(algorithm) +
 		"&digits=" + strconv.Itoa(digits) +
 		"&period=" + strconv.Itoa(period)
-	return "otpauth://totp/" + labelPath + "?" + query, nil
+	return "otpauth://totp/?" + query, nil
 }
 
 // ComputeCode returns the RFC 6238 code for timeMs.
@@ -404,13 +410,6 @@ func hashForAlgorithm(algorithm string) func() hash.Hash {
 	}
 }
 
-// encodeURIComponent follows the JavaScript encodeURIComponent escape set.
-func encodeURIComponent(s string) string {
-	return percentEncode(s, func(b byte) bool {
-		return isASCIIAlphanumeric(b) || strings.ContainsRune("-_.!~*'()", rune(b))
-	})
-}
-
 // formEncode follows the URLSearchParams application/x-www-form-urlencoded set.
 func formEncode(s string) string {
 	var b strings.Builder
@@ -422,19 +421,6 @@ func formEncode(s string) string {
 		case isASCIIAlphanumeric(c) || c == '*' || c == '-' || c == '.' || c == '_':
 			b.WriteByte(c)
 		default:
-			writePercentByte(&b, c)
-		}
-	}
-	return b.String()
-}
-
-func percentEncode(s string, keep func(byte) bool) string {
-	var b strings.Builder
-	for i := 0; i < len(s); i++ {
-		c := s[i]
-		if keep(c) {
-			b.WriteByte(c)
-		} else {
 			writePercentByte(&b, c)
 		}
 	}
